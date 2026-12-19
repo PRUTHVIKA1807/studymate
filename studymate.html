@@ -1,0 +1,499 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>StudyMate - Smart Study Planner</title>
+
+<!-- PDF reading library -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+
+<style>
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+  font-family: Arial, sans-serif;
+}
+
+body {
+  background: #f8f3e9;
+  color: #39352e;
+  padding: 20px;
+}
+
+header {
+  text-align: center;
+  padding: 25px;
+}
+
+header h1 {
+  color: #766044;
+  font-size: 34px;
+}
+
+header p {
+  margin-top: 10px;
+  color: #777;
+}
+
+.container {
+  max-width: 850px;
+  margin: auto;
+}
+
+.card {
+  background: #fffdf8;
+  padding: 24px;
+  border-radius: 18px;
+  margin-bottom: 20px;
+  box-shadow: 0 3px 14px #0000000c;
+}
+
+h2 {
+  color: #766044;
+  margin-bottom: 18px;
+}
+
+label {
+  display: block;
+  margin: 14px 0 7px;
+  font-weight: bold;
+}
+
+input, select {
+  width: 100%;
+  padding: 12px;
+  border: 1px solid #ddd2bd;
+  border-radius: 9px;
+  background: white;
+  font-size: 15px;
+}
+
+button {
+  background: #907654;
+  color: white;
+  padding: 13px 20px;
+  border: none;
+  border-radius: 9px;
+  cursor: pointer;
+  margin-top: 17px;
+  font-size: 15px;
+}
+
+button:hover {
+  background: #725a3e;
+}
+
+.secondary {
+  background: #a9a08e;
+}
+
+.topic {
+  padding: 13px;
+  background: #f5f0e5;
+  border-radius: 9px;
+  margin: 9px 0;
+}
+
+.topic input {
+  width: auto;
+  margin-right: 8px;
+}
+
+.day {
+  border-left: 4px solid #b49b75;
+  background: #f8f3e9;
+  padding: 15px;
+  margin: 12px 0;
+  border-radius: 8px;
+}
+
+.day h3 {
+  color: #725a3e;
+  margin-bottom: 8px;
+}
+
+.day p {
+  margin: 6px 0;
+  line-height: 1.5;
+}
+
+.small {
+  color: #777;
+  font-size: 13px;
+  margin-top: 10px;
+}
+
+#result, #topicsArea {
+  display: none;
+}
+
+.progress {
+  background: #e8dfd0;
+  height: 12px;
+  border-radius: 20px;
+  overflow: hidden;
+  margin-top: 12px;
+}
+
+#progressBar {
+  background: #8caa83;
+  width: 0%;
+  height: 100%;
+}
+
+@media(max-width: 600px) {
+  body { padding: 10px; }
+  .card { padding: 17px; }
+}
+</style>
+</head>
+
+<body>
+
+<header>
+  <h1>📚 StudyMate</h1>
+  <p>Your smart study planner – Prepare better, one day at a time.</p>
+</header>
+
+<div class="container">
+
+  <section class="card">
+    <h2>🎓 Create Your Study Plan</h2>
+
+    <label>Subject Name</label>
+    <input id="subject" placeholder="Example: Engineering Physics">
+
+    <label>Upload Your Notes (PDF or TXT)</label>
+    <input type="file" id="notes" accept=".pdf,.txt">
+
+    <label>Examination Date</label>
+    <input type="date" id="examDate">
+
+    <label>Total Marks</label>
+    <input type="number" id="totalMarks" value="100" min="1">
+
+    <label>Passing Marks</label>
+    <input type="number" id="passMarks" value="40" min="1">
+
+    <label>Daily Study Hours</label>
+    <select id="hours">
+      <option value="1">1 hour</option>
+      <option value="2" selected>2 hours</option>
+      <option value="3">3 hours</option>
+      <option value="4">4 hours</option>
+      <option value="5">5 hours</option>
+      <option value="6">6 hours</option>
+    </select>
+
+    <button onclick="readNotes()">📖 Analyse My Notes</button>
+    <p class="small" id="status"></p>
+  </section>
+
+  <section class="card" id="topicsArea">
+    <h2>📝 Topics Found in Your Notes</h2>
+    <p class="small">Select the topics included in your syllabus.</p>
+    <div id="topicList"></div>
+    <button onclick="generatePlan()">✨ Generate My Study Plan</button>
+  </section>
+
+  <section class="card" id="result">
+    <h2>🎯 Your Personal Study Plan</h2>
+    <div id="summary"></div>
+    <div class="progress">
+      <div id="progressBar"></div>
+    </div>
+    <p id="progressText" class="small"></p>
+
+    <h2 style="margin-top:25px">📅 Daily Study Schedule</h2>
+    <div id="schedule"></div>
+
+    <button onclick="downloadPlan()">⬇ Download Study Plan</button>
+    <button class="secondary" onclick="location.reload()">Create Another Plan</button>
+  </section>
+
+</div>
+
+<script>
+pdfjsLib.GlobalWorkerOptions.workerSrc =
+  "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
+
+let extractedTopics = [];
+let currentPlan = [];
+let completedDays = new Set();
+
+async function readNotes() {
+  const file = document.getElementById("notes").files[0];
+  const status = document.getElementById("status");
+
+  if (!file) {
+    alert("Please upload your notes first!");
+    return;
+  }
+
+  status.innerText = "Reading your notes... Please wait.";
+
+  try {
+    let text = "";
+
+    if (file.name.toLowerCase().endsWith(".txt")) {
+      text = await file.text();
+    } else if (file.name.toLowerCase().endsWith(".pdf")) {
+      if (!window.pdfjsLib) {
+        throw new Error("PDF reader could not load. Check your internet connection.");
+      }
+
+      const buffer = await file.arrayBuffer();
+      const pdf = await pdfjsLib.getDocument({
+        data: new Uint8Array(buffer)
+      }).promise;
+
+      for (let i = 1; i <= pdf.numPages; i++) {
+        const page = await pdf.getPage(i);
+        const content = await page.getTextContent();
+        text += content.items.map(item => item.str).join(" ") + "\n";
+      }
+    } else {
+      throw new Error("Please upload a PDF or TXT file.");
+    }
+
+    extractedTopics = findTopics(text);
+
+    if (extractedTopics.length === 0) {
+      throw new Error("No topics found. Try a text-based PDF or TXT file.");
+    }
+
+    showTopics();
+    status.innerText = "Notes analysed successfully!";
+
+  } catch (error) {
+    status.innerText = error.message;
+    alert(error.message);
+  }
+}
+
+function findTopics(text) {
+  let lines = text
+    .replace(/\r/g, "\n")
+    .split(/\n+/)
+    .map(line => line.trim())
+    .filter(line => line.length >= 3 && line.length <= 100);
+
+  const stopWords = /^(page\s+\d+|chapter\s+\d+|unit\s+\d+|contents|index|references|bibliography)$/i;
+
+  let topics = lines.filter(line => {
+    return !stopWords.test(line) &&
+      !/^\d+$/.test(line) &&
+      !/^[\W_]+$/.test(line);
+  });
+
+  // Remove duplicate lines
+  topics = [...new Set(topics)];
+
+  // If PDF text is in long paragraphs, split it into sentences
+  if (topics.length < 2) {
+    topics = text.split(/[.!?]\s+/)
+      .map(t => t.trim())
+      .filter(t => t.length >= 12 && t.length <= 100);
+  }
+
+  return topics.slice(0, 40);
+}
+
+function showTopics() {
+  const area = document.getElementById("topicsArea");
+  const list = document.getElementById("topicList");
+
+  list.innerHTML = "";
+
+  extractedTopics.forEach((topic, i) => {
+    list.innerHTML += `
+      <div class="topic">
+        <label>
+          <input type="checkbox" class="selectedTopic"
+            value="${i}" checked>
+          ${escapeHTML(topic)}
+        </label>
+      </div>`;
+  });
+
+  area.style.display = "block";
+  area.scrollIntoView({ behavior: "smooth" });
+}
+
+function escapeHTML(value) {
+  return value.replace(/[&<>"']/g, char => ({
+    "&": "&amp;",
+    "<": "&lt;",
+    ">": "&gt;",
+    '"': "&quot;",
+    "'": "&#39;"
+  })[char]);
+}
+
+function generatePlan() {
+  const subject = document.getElementById("subject").value.trim();
+  const exam = document.getElementById("examDate").value;
+  const total = Number(document.getElementById("totalMarks").value);
+  const pass = Number(document.getElementById("passMarks").value);
+  const hours = Number(document.getElementById("hours").value);
+
+  if (!subject || !exam) {
+    alert("Enter your subject and examination date.");
+    return;
+  }
+
+  if (!total || !pass || pass > total || pass <= 0) {
+    alert("Enter valid total and passing marks.");
+    return;
+  }
+
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+
+  const deadline = new Date(exam + "T00:00:00");
+
+  if (deadline <= today) {
+    alert("Please select a future examination date.");
+    return;
+  }
+
+  const topics = [...document.querySelectorAll(".selectedTopic:checked")]
+    .map(box => extractedTopics[Number(box.value)]);
+
+  if (!topics.length) {
+    alert("Please select at least one topic.");
+    return;
+  }
+
+  const days = Math.round((deadline - today) / 86400000) + 1;
+
+  if (days > 365) {
+    alert("Please choose an exam date within the next year.");
+    return;
+  }
+
+  const studyDays = Math.max(1, days - 2);
+  const topicGroups = Array.from({length: studyDays}, () => []);
+
+  topics.forEach((topic, i) => {
+    topicGroups[i % studyDays].push(topic);
+  });
+
+  currentPlan = [];
+
+  for (let i = 0; i < days; i++) {
+    const date = new Date(today);
+    date.setDate(today.getDate() + i);
+
+    let task;
+
+    if (i < studyDays) {
+      task = {
+        title: "Learn new topics",
+        topics: topicGroups[i].length
+          ? topicGroups[i]
+          : ["Revise previously studied topics"],
+        extra: "Read your notes, understand definitions, and write short answers."
+      };
+    } else if (i === days - 2) {
+      task = {
+        title: "Revision Day",
+        topics: ["Revise all completed topics"],
+        extra: "Review important definitions, diagrams, formulas, and key points."
+      };
+    } else if (i === days - 1) {
+      task = {
+        title: "Final Revision",
+        topics: ["Practice questions", "Quick revision of weak topics"],
+        extra: "Attempt a short mock test and revise mistakes. Sleep properly."
+      };
+    }
+
+    currentPlan.push({
+      date: date.toDateString(),
+      title: task.title,
+      topics: task.topics,
+      extra: task.extra
+    });
+  }
+
+  completedDays.clear();
+
+  document.getElementById("summary").innerHTML = `
+    <p><b>Subject:</b> ${escapeHTML(subject)}</p>
+    <p><b>Exam date:</b> ${deadline.toDateString()}</p>
+    <p><b>Passing target:</b> ${pass} out of ${total}</p>
+    <p><b>Daily study time:</b> ${hours} hours</p>
+    <p><b>Topics selected:</b> ${topics.length}</p>
+    <p><b>Available preparation days:</b> ${days}</p>
+    <p class="small">This is a preparation target, not a guarantee of exam marks.</p>
+  `;
+
+  const schedule = document.getElementById("schedule");
+  schedule.innerHTML = "";
+
+  currentPlan.forEach((day, i) => {
+    schedule.innerHTML += `
+      <div class="day">
+        <h3>Day ${i + 1} – ${day.date}</h3>
+        <p><b>${day.title}</b></p>
+        ${day.topics.map(t => `<p>• ${escapeHTML(t)}</p>`).join("")}
+        <p>${day.extra}</p>
+        <p>⏰ Suggested study time: ${hours} hour(s)</p>
+        <label>
+          <input type="checkbox" style="width:auto"
+            onchange="markComplete(${i}, this.checked)">
+          Mark this day complete
+        </label>
+      </div>`;
+  });
+
+  document.getElementById("result").style.display = "block";
+  updateProgress();
+  document.getElementById("result").scrollIntoView({
+    behavior: "smooth"
+  });
+}
+
+function markComplete(index, checked) {
+  if (checked) completedDays.add(index);
+  else completedDays.delete(index);
+  updateProgress();
+}
+
+function updateProgress() {
+  const percent = currentPlan.length
+    ? Math.round(completedDays.size / currentPlan.length * 100)
+    : 0;
+
+  document.getElementById("progressBar").style.width = percent + "%";
+  document.getElementById("progressText").innerText =
+    percent + "% of your study days completed.";
+}
+
+function downloadPlan() {
+  let content = "STUDYMATE - MY STUDY PLAN\n\n";
+
+  currentPlan.forEach((day, i) => {
+    content += `Day ${i + 1}: ${day.date}\n`;
+    content += `${day.title}\n`;
+    day.topics.forEach(t => content += "- " + t + "\n");
+    content += day.extra + "\n\n";
+  });
+
+  const blob = new Blob([content], {type: "text/plain"});
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+
+  link.href = url;
+  link.download = "My_Study_Plan.txt";
+  link.click();
+
+  URL.revokeObjectURL(url);
+}
+</script>
+
+</body>
+</html>
